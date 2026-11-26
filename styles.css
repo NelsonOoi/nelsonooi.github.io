@@ -146,6 +146,21 @@ a:hover {
     margin: 0 0 1rem 0;
 }
 
+/* Shared header on every subpage: name link above a small page label. */
+.page-header .site-title {
+    display: inline-block;
+    margin: 0;
+    text-decoration: none;
+}
+
+.page-header .page-label {
+    color: #999;
+    font-size: 0.95rem;
+    font-weight: normal;
+    line-height: 1.5;
+    margin: 1rem 0 1.25rem;
+}
+
 .intro-text {
     font-size: 0.85rem;
     line-height: 1.7;

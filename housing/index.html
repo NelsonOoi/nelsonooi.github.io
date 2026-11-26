@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#000000">
+    <title>housing — nelson ooi</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="housing.css">
+</head>
+
+<body class="ptmono">
+    <header class="page-header">
+        <a href="../index.html" class="site-title mona">nelson ooi</a>
+        <h1 class="page-label ptmono">housing — Bay Area rentals from Craigslist, Zillow, HotPads, Zumper &amp; more</h1>
+    </header>
+
+    <div class="layout">
+        <aside class="filters" id="filters">
+            <button type="button" class="filters-toggle" id="filtersToggle" aria-expanded="false">filters</button>
+            <form id="form" autocomplete="off">
+                <section>
+                    <h2>location</h2>
+                    <select id="area" aria-label="Area"></select>
+                    <div class="place">
+                        <input id="place" type="search" placeholder="neighborhood, city, or zip" aria-label="Search a place">
+                        <button type="button" id="placeGo">go</button>
+                    </div>
+                    <p class="hint" id="placeMsg"></p>
+                </section>
+
+                <section>
+                    <h2>rent / month</h2>
+                    <div class="pair">
+                        <input id="minPrice" type="number" inputmode="numeric" min="0" step="100" placeholder="min $">
+                        <span>–</span>
+                        <input id="maxPrice" type="number" inputmode="numeric" min="0" step="100" placeholder="max $">
+                    </div>
+                </section>
+
+                <section>
+                    <h2>bedrooms</h2>
+                    <div class="chips" data-key="beds">
+                        <button type="button" data-v="">any</button>
+                        <button type="button" data-v="1">1+</button>
+                        <button type="button" data-v="2">2+</button>
+                        <button type="button" data-v="3">3+</button>
+                        <button type="button" data-v="4">4+</button>
+                    </div>
+                    <label class="inline">at most
+                        <select id="maxBeds">
+                            <option value="">no max</option>
+                            <option value="0">studio</option>
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                            <option value="4">4</option>
+                        </select>
+                    </label>
+                </section>
+
+                <section>
+                    <h2>bathrooms</h2>
+                    <div class="chips" data-key="baths">
+                        <button type="button" data-v="">any</button>
+                        <button type="button" data-v="1">1+</button>
+                        <button type="button" data-v="1.5">1.5+</button>
+                        <button type="button" data-v="2">2+</button>
+                        <button type="button" data-v="3">3+</button>
+                    </div>
+                </section>
+
+                <section>
+                    <h2>laundry</h2>
+                    <div class="chips" data-key="laundry">
+                        <button type="button" data-v="">any</button>
+                        <button type="button" data-v="unit">in unit</button>
+                        <button type="button" data-v="building">unit or bldg</button>
+                    </div>
+                </section>
+
+                <section>
+                    <h2>must have</h2>
+                    <label class="check"><input type="checkbox" id="cats"> cats ok</label>
+                    <label class="check"><input type="checkbox" id="dogs"> dogs ok</label>
+                    <label class="check"><input type="checkbox" id="parking"> parking</label>
+                    <label class="check"><input type="checkbox" id="dishwasher"> dishwasher</label>
+                    <label class="check"><input type="checkbox" id="furnished"> furnished</label>
+                </section>
+
+                <section>
+                    <h2>stay away from</h2>
+                    <ul class="zones" id="zones"></ul>
+                    <select id="zonePreset" aria-label="Add an airport">
+                        <option value="">+ add an airport…</option>
+                    </select>
+                    <div class="place">
+                        <input id="zonePlace" type="search" placeholder="or a place to avoid" aria-label="Place to avoid">
+                        <button type="button" id="zonePlaceGo">add</button>
+                    </div>
+                    <button type="button" class="linkish" id="zonePick">or click a spot on the map</button>
+                    <p class="hint" id="zoneMsg"></p>
+                </section>
+
+                <section>
+                    <h2>more</h2>
+                    <input id="q" type="search" placeholder="keywords (e.g. backyard)" aria-label="Keywords">
+                    <label class="inline">min sq ft
+                        <input id="minSqft" type="number" inputmode="numeric" min="0" step="50" placeholder="any">
+                    </label>
+                    <label class="check"><input type="checkbox" id="photo"> has photo</label>
+                    <label class="check"><input type="checkbox" id="showHidden"> show hidden</label>
+                </section>
+
+                <section>
+                    <h2>sources</h2>
+                    <label class="check"><input type="checkbox" id="src-redfin" checked> Redfin feed <span class="muted">(Zillow, HotPads, Zumper, AppFolio, MLS…)</span></label>
+                    <label class="check"><input type="checkbox" id="src-craigslist" checked> Craigslist</label>
+                </section>
+
+                <section>
+                    <h2>open this search on</h2>
+                    <div class="deeplinks" id="deeplinks"></div>
+                    <p class="hint">These sites block automated searches, so they open in a new tab with your area and filters filled in where the site supports it.</p>
+                </section>
+
+                <button type="button" class="reset" id="reset">reset filters</button>
+            </form>
+        </aside>
+
+        <main class="results">
+            <div class="toolbar">
+                <div class="tabs" id="tabs">
+                    <button type="button" data-view="all" class="on">results</button>
+                    <button type="button" data-view="saved">saved <span id="savedCount"></span></button>
+                </div>
+                <select id="sort" aria-label="Sort">
+                    <option value="newest">newest</option>
+                    <option value="price">price: low to high</option>
+                    <option value="price-desc">price: high to low</option>
+                    <option value="perbed">price per bedroom</option>
+                    <option value="persqft">price per sq ft</option>
+                    <option value="size">largest</option>
+                </select>
+            </div>
+            <p class="status" id="status" aria-live="polite"></p>
+            <ol class="cards" id="cards"></ol>
+            <button type="button" class="more" id="more" hidden>show more</button>
+        </main>
+
+        <div class="map-wrap">
+            <div id="map"></div>
+            <button type="button" id="searchArea" class="search-area" hidden>search this area</button>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <script src="app.js"></script>
+</body>
+
+</html>

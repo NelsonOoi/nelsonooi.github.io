@@ -34,13 +34,6 @@ header a {
     text-decoration: none;
 }
 
-header h1 {
-    color: #999;
-    font-size: 0.95rem;
-    font-weight: normal;
-    margin: 1rem 0 1.25rem;
-}
-
 @media (min-width: 720px) {
     body {
         padding: 2.5rem 5.5rem;
