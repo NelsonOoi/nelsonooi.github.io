@@ -35,7 +35,8 @@
         { n: 'San Carlos airport', lat: 37.5119, lon: -122.2495, r: 1 },
         { n: 'Hayward airport', lat: 37.6589, lon: -122.1217, r: 1 }
     ];
-    var SERVER_KEYS = ['minPrice', 'maxPrice', 'beds', 'maxBeds', 'baths', 'laundry', 'cats', 'dogs', 'parking', 'dishwasher', 'furnished', 'q'];
+    var SERVER_KEYS = ['types', 'minPrice', 'maxPrice', 'beds', 'maxBeds', 'baths', 'laundry', 'cats', 'dogs', 'parking', 'dishwasher', 'furnished', 'q'];
+    var TYPE_LABEL = { house: 'house', apartment: 'apartment', condo: 'condo', townhouse: 'townhouse', inlaw: 'in-law/cottage' };
     var CLIENT_KEYS = ['minSqft', 'photo', 'showHidden', 'sort'];
     var BOOL_KEYS = ['cats', 'dogs', 'parking', 'dishwasher', 'furnished', 'photo', 'showHidden'];
 
@@ -142,7 +143,13 @@
             group.addEventListener('click', function (e) {
                 var b = e.target.closest('button');
                 if (!b) return;
-                state.f[group.dataset.key] = b.dataset.v;
+                var key = group.dataset.key, v = b.dataset.v;
+                if (group.hasAttribute('data-multi') && v) {
+                    // Toggle this value in a comma list; "any" clears it.
+                    var cur = (state.f[key] || '').split(',').filter(Boolean);
+                    cur = cur.indexOf(v) >= 0 ? cur.filter(function (x) { return x !== v; }) : cur.concat(v);
+                    state.f[key] = cur.join(',');
+                } else state.f[key] = v;
                 changed(true);
             });
         });
@@ -251,8 +258,11 @@
     function syncForm() {
         $('area').value = AREAS.some(function (a) { return a.id === state.area.id; }) ? state.area.id : 'custom';
         document.querySelectorAll('.chips').forEach(function (group) {
-            var v = state.f[group.dataset.key] || '';
-            group.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === String(v)); });
+            var v = String(state.f[group.dataset.key] || '');
+            var multi = group.hasAttribute('data-multi'), vals = v.split(',');
+            group.querySelectorAll('button').forEach(function (b) {
+                b.classList.toggle('on', multi && b.dataset.v ? vals.indexOf(b.dataset.v) >= 0 : b.dataset.v === v);
+            });
         });
         ['minPrice', 'maxPrice', 'q'].forEach(function (k) { if (document.activeElement !== $(k)) $(k).value = state.f[k] || ''; });
         $('maxBeds').value = state.f.maxBeds || '';
@@ -350,6 +360,15 @@
         if (f.cats) fs.cat = { value: true };
         if (f.dogs) { fs.sdog = { value: true }; fs.ldog = { value: true }; }
         if (f.parking) fs.parka = { value: true };
+        var types = (f.types || '').split(',').filter(Boolean);
+        if (types.length) {
+            // Zillow home types: switch off every type that wasn't picked.
+            var want = { sf: 'house', tow: 'townhouse', con: 'condo', apa: 'apartment', mf: 'apartment' };
+            Object.keys(want).forEach(function (k) { if (types.indexOf(want[k]) < 0) fs[k] = { value: false }; });
+            if (types.indexOf('apartment') < 0 && types.indexOf('condo') < 0) fs.apco = { value: false };
+            fs.manu = { value: false };
+            fs.land = { value: false };
+        }
         var zq = { pagination: {}, isMapVisible: true, mapBounds: { west: b[2], east: b[3], south: b[0], north: b[1] }, filterState: fs, isListVisible: true };
         var links = [
             ['Zillow', 'https://www.zillow.com/homes/for_rent/?searchQueryState=' + encodeURIComponent(JSON.stringify(zq))],
@@ -378,6 +397,8 @@
         if (f.dogs) p.set('pets_dog', 1);
         if (f.furnished) p.set('is_furnished', 1);
         if (f.q) p.set('query', f.q);
+        var CL_TYPES = { house: [6], apartment: [1, 4, 5, 8], condo: [2], townhouse: [9], inlaw: [3, 7] };
+        (f.types || '').split(',').forEach(function (t) { (CL_TYPES[t] || []).forEach(function (v) { p.append('housing_type', v); }); });
         return p.toString();
     }
 
@@ -497,7 +518,7 @@
 
     function card(l) {
         var price = l.price ? range(l.price, l.priceMax, money) : 'price n/a';
-        var specs = [bedsText(l), range(l.baths, l.bathsMax, function (n) { return n; }) && range(l.baths, l.bathsMax, function (n) { return n; }) + ' ba',
+        var specs = [TYPE_LABEL[l.type], bedsText(l), range(l.baths, l.bathsMax, function (n) { return n; }) && range(l.baths, l.bathsMax, function (n) { return n; }) + ' ba',
             range(l.sqft, l.sqftMax, function (n) { return n.toLocaleString('en-US'); }) && range(l.sqft, l.sqftMax, function (n) { return n.toLocaleString('en-US'); }) + ' sq ft',
             l.units > 1 ? l.units + ' units' : null].filter(Boolean).join(' · ');
         var title = l.title || l.address || 'Listing';

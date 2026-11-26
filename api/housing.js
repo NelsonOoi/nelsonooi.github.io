@@ -11,6 +11,18 @@ const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (
 const LIMITS = { south: 36.8, north: 38.9, west: -123.3, east: -121.2 };
 const MAX_SPAN = 1.2; // degrees
 
+// Home types: Craigslist housing_type codes and Redfin uipt codes for each.
+// Redfin has no in-law/cottage type, so that one only searches Craigslist.
+const TYPES = {
+    house: { cl: [6], rf: [1] },
+    apartment: { cl: [1, 4, 5, 8], rf: [4] },   // apartment, duplex, flat, loft
+    condo: { cl: [2], rf: [2] },
+    townhouse: { cl: [9], rf: [3] },
+    inlaw: { cl: [3, 7], rf: [] }               // cottage/cabin, in-law
+};
+// Redfin's propertyType on each result.
+const RF_TYPE = { 6: 'house', 3: 'condo', 13: 'townhouse', 4: 'apartment', 5: 'apartment' };
+
 // ---------- cache (Upstash Redis REST; skipped when not configured) ----------
 const rUrl = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
 const rToken = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
@@ -60,13 +72,25 @@ function parseQuery(q) {
         parking: flag(q.parking),
         dishwasher: flag(q.dishwasher),
         furnished: flag(q.furnished),
+        types: String(q.types || '').split(',').filter(t => TYPES[t]).sort(),
         q: String(q.q || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60)
     };
     return { b, f };
 }
 
 // ---------- helpers ----------
+// Sources occasionally reject a request (400/429/5xx) and accept the same one a moment later.
 async function getJson(url) {
+    try {
+        return await getJsonOnce(url);
+    } catch (e) {
+        if (!/^HTTP (400|429|5\d\d)$/.test(e.message)) throw e;
+        await new Promise(r => setTimeout(r, 700));
+        return getJsonOnce(url);
+    }
+}
+
+async function getJsonOnce(url) {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), FETCH_MS);
     try {
@@ -120,6 +144,9 @@ async function craigslist(b, f) {
     if (f.dogs) p.set('pets_dog', 1);
     if (f.furnished) p.set('is_furnished', 1);
     if (f.q) p.set('query', f.q);
+    f.types.forEach(t => TYPES[t].cl.forEach(v => p.append('housing_type', v)));
+    // Craigslist results don't say their type; when only one type was asked for, we know it.
+    const knownType = f.types.length === 1 ? f.types[0] : null;
 
     const d = (await getJson('https://sapi.craigslist.org/web/v8/postings/search/full?' + p)).data;
     const dec = d.decode || {};
@@ -151,6 +178,7 @@ async function craigslist(b, f) {
             id: 'cl-' + id,
             source: 'craigslist',
             via: 'Craigslist',
+            type: knownType,
             title,
             address: '',
             hood: hood && typeof hood === 'string' ? hood : '',
@@ -184,7 +212,8 @@ const viaName = s => { for (const [re, n] of VIA) if (re.test(s || '')) return n
 
 async function redfinOnce(b, f, extra) {
     const poly = [[b.west, b.north], [b.east, b.north], [b.east, b.south], [b.west, b.south], [b.west, b.north]].map(c => c.join(' ')).join(',');
-    const p = new URLSearchParams({ al: '1', includeKeyFacts: 'true', isRentals: 'true', num_homes: '350', ord: 'redfin-recommended-asc', page_number: '1', poly, start: '0', status: '9', uipt: '1,2,3,4', v: '8' });
+    const uipt = f.types.length ? [...new Set(f.types.flatMap(t => TYPES[t].rf))].sort().join(',') : '1,2,3,4';
+    const p = new URLSearchParams({ al: '1', includeKeyFacts: 'true', isRentals: 'true', num_homes: '350', ord: 'redfin-recommended-asc', page_number: '1', poly, start: '0', status: '9', uipt, v: '8' });
     if (f.minPrice != null) p.set('min_price', f.minPrice);
     if (f.maxPrice != null) p.set('max_price', f.maxPrice);
     if (f.beds != null) p.set('num_beds', f.beds);
@@ -200,6 +229,7 @@ async function redfinOnce(b, f, extra) {
 }
 
 async function redfin(b, f) {
+    if (f.types.length && !f.types.some(t => TYPES[t].rf.length)) return { skipped: "Redfin doesn't list in-laws or cottages as their own type." };
     // "In unit or in building" isn't one Redfin filter, so ask for each and merge.
     const asks = f.laundry === 'unit' ? [{ has_in_unit_laundry: 'true' }]
         : f.laundry === 'building' ? [{ has_in_unit_laundry: 'true' }, { has_laundry_facility: 'true' }]
@@ -235,6 +265,7 @@ async function redfin(b, f) {
                 id: 'rf-' + rx.rentalId,
                 source: 'redfin',
                 via: viaName(rx.feedSource),
+                type: RF_TYPE[hd.propertyType] || null,
                 title: rx.propertyName && rx.propertyName !== a.formattedStreetLine ? rx.propertyName : '',
                 address: [a.formattedStreetLine, a.city].filter(Boolean).join(', '),
                 hood: a.city || '',
@@ -277,6 +308,7 @@ function dedupe(list) {
             c.price >= r.price * 0.97 && c.price <= (r.priceMax || r.price) * 1.03);
         if (twin) {
             twin.also = (twin.also || []).concat({ label: 'Craigslist', url: c.url });
+            twin.type = twin.type || c.type;
             twin.features = Object.assign({}, c.features, twin.features);
         } else out.push(c);
     });
@@ -318,7 +350,7 @@ module.exports = async function handler(req, res) {
     try {
         if (req.method !== 'GET') throw Object.assign(new Error('GET only'), { status: 405 });
         const { b, f } = parseQuery(parseUrlQuery(req));
-        const key = 'housing:v1:' + crypto.createHash('sha1').update(JSON.stringify([b, f])).digest('hex');
+        const key = 'housing:v2:' + crypto.createHash('sha1').update(JSON.stringify([b, f])).digest('hex');
         const hit = await redis(['GET', key]);
         let out = hit ? JSON.parse(hit) : null;
         if (!out) {
